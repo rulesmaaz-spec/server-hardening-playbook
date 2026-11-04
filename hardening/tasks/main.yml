@@ -1,2 +1,81 @@
 ---
-# tasks file for hardening
+# ==========================================
+# 1. System Updates
+# ==========================================
+- name: Update all packages to the latest version
+  apt:
+    upgrade: dist
+    update_cache: yes
+
+- name: Install unattended-upgrades for automatic security patches
+  apt:
+    name: unattended-upgrades
+    state: present
+
+- name: Enable unattended-upgrades
+  copy:
+    content: "APT::Periodic::Unattended-Upgrade \"1\";\n"
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+
+# ==========================================
+# 2. Firewall (UFW)
+# ==========================================
+- name: Install UFW
+  apt:
+    name: ufw
+    state: present
+
+- name: Deny all incoming traffic by default
+  ufw:
+    policy: deny
+    direction: incoming
+
+- name: Allow outgoing traffic by default
+  ufw:
+    policy: allow
+    direction: outgoing
+
+- name: Allow specific TCP ports
+  ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ allowed_tcp_ports }}"
+
+- name: Enable UFW
+  ufw:
+    state: enabled
+
+# ==========================================
+# 3. SSH Hardening
+# ==========================================
+- name: Configure SSH (disable root login, disable password auth)
+  lineinfile:
+    path: /etc/ssh/sshd_config
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    state: present
+  loop:
+    - { regexp: '^#?PermitRootLogin', line: 'PermitRootLogin {{ allow_root_login }}' }
+    - { regexp: '^#?PasswordAuthentication', line: 'PasswordAuthentication {{ allow_password_auth }}' }
+    - { regexp: '^#?Port ', line: 'Port {{ ssh_port }}' }
+  notify: Restart SSH
+
+# ==========================================
+# 4. Intrusion Prevention (Fail2Ban)
+# ==========================================
+- name: Install Fail2Ban
+  apt:
+    name: fail2ban
+    state: present
+
+- name: Configure Fail2Ban for SSH
+  copy:
+    dest: /etc/fail2ban/jail.local
+    content: |
+      [sshd]
+      enabled = true
+      port = {{ ssh_port }}
+      bantime = {{ fail2ban_bantime }}
+      maxretry = {{ fail2ban_maxretry }}
+  notify: Restart Fail2Ban

@@ -1,2 +1,15 @@
 ---
-# defaults file for hardening
+# SSH Configuration
+ssh_port: 22
+allow_root_login: "no"
+allow_password_auth: "no"
+
+# Firewall Configuration
+allowed_tcp_ports:
+  - 22   # SSH
+  - 80   # HTTP
+  - 443  # HTTPS
+
+# Fail2Ban Configuration
+fail2ban_bantime: 3600
+fail2ban_maxretry: 3
