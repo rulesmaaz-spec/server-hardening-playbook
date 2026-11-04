@@ -1,0 +1,19 @@
+---
+- name: Apply server hardening baseline
+  hosts: all
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Refuse to disable password auth without acknowledging key requirement
+      ansible.builtin.assert:
+        that:
+          - allow_password_auth | default('no') == 'yes' or ansible_user is defined
+        fail_msg: >-
+          Password auth is being disabled but no SSH-key path is guaranteed.
+          Confirm ~/.ssh/authorized_keys is populated on the target first,
+          or set allow_password_auth=yes for the first run.
+        quiet: true
+
+  roles:
+    - role: hardening
