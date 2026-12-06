@@ -1,0 +1,8 @@
+# Managed by Ansible — do not edit by hand.
+Port {{ ssh_port }}
+PermitRootLogin {{ allow_root_login }}
+PasswordAuthentication {{ allow_password_auth }}
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+MaxAuthTries {{ ssh_max_auth_tries }}
+X11Forwarding {{ ssh_x11_forwarding }}

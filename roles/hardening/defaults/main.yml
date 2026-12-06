@@ -1,0 +1,15 @@
+---
+ssh_port: 22
+allow_root_login: "no"
+allow_password_auth: "no"
+allowed_tcp_ports:
+  - 22
+  - 80
+  - 443
+
+ssh_max_auth_tries: 3
+ssh_x11_forwarding: "no"
+
+fail2ban_bantime: 3600
+fail2ban_findtime: 600
+fail2ban_maxretry: 3

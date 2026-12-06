@@ -1,0 +1,150 @@
+---
+# Pre-flight checks
+- name: Pre-flight | Record the connecting user
+  ansible.builtin.set_fact:
+    hardening_connect_user: "{{ ansible_user | default(ansible_user_id) }}"
+  tags: [always, preflight]
+
+- name: Pre-flight | Check authorized_keys for the connecting user
+  ansible.builtin.stat:
+    path: "{{ ansible_user_dir }}/.ssh/authorized_keys"
+  register: hardening_authkeys
+  when: not (allow_password_auth | bool)
+  tags: [always, preflight]
+
+- name: Pre-flight | Assert key-based auth exists before disabling passwords
+  ansible.builtin.assert:
+    that:
+      - hardening_authkeys.stat.exists
+      - hardening_authkeys.stat.size | int > 0
+    fail_msg: >-
+      Refusing to continue: {{ ansible_user_dir }}/.ssh/authorized_keys is
+      missing or empty for '{{ hardening_connect_user }}'. Disabling password
+      authentication now would lock you out of this host.
+    success_msg: "Key-based auth confirmed for {{ hardening_connect_user }}."
+    quiet: true
+  when: not (allow_password_auth | bool)
+  tags: [always, preflight]
+
+# Update system
+- name: Update apt cache
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+  tags: [updates]
+
+- name: Upgrade all packages (gated)
+  ansible.builtin.apt:
+    upgrade: dist
+  when: hardening_full_upgrade | bool
+  tags: [updates]
+
+- name: Install unattended-upgrades
+  ansible.builtin.apt:
+    name: unattended-upgrades
+    state: present
+  tags: [updates]
+
+- name: Enable unattended-upgrades
+  ansible.builtin.template:
+    src: 20auto-upgrades.j2
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+  tags: [updates]
+
+# COnfiguring UFW
+- name: Ensure UFW is installed
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+  tags: [firewall]
+
+- name: Default deny incoming
+  community.general.ufw:
+    policy: deny
+    direction: incoming
+  tags: [firewall]
+
+- name: Default allow outgoing
+  community.general.ufw:
+    policy: allow
+    direction: outgoing
+  tags: [firewall]
+
+- name: Allow configured TCP ports
+  community.general.ufw:
+    rule: allow
+    port: "{{ item }}"
+    proto: tcp
+  loop: "{{ allowed_tcp_ports }}"
+  tags: [firewall]
+
+- name: Always allow the SSH port (lockout guard)
+  community.general.ufw:
+    rule: allow
+    port: "{{ ssh_port }}"
+    proto: tcp
+  tags: [firewall]
+
+- name: Enable UFW
+  community.general.ufw:
+    state: enabled
+  tags: [firewall]
+
+# Configure SSH
+- name: SSH | Deploy and validate the hardening drop-in
+  tags: [ssh]
+  block:
+    - name: SSH | Ensure sshd_config.d exists
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: SSH | Write the hardening drop-in
+      ansible.builtin.template:
+        src: 00-hardening.conf.j2
+        dest: /etc/ssh/sshd_config.d/00-hardening.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: hardening_ssh_dropin
+      notify: Restart SSH
+
+    - name: SSH | Validate the assembled sshd config
+      ansible.builtin.command:
+        cmd: /usr/sbin/sshd -t
+      changed_when: false
+      when: hardening_ssh_dropin is changed
+  rescue:
+    - name: SSH | Remove the invalid drop-in
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/00-hardening.conf
+        state: absent
+
+    - name: SSH | Fail with a clear message
+      ansible.builtin.fail:
+        msg: >-
+          /usr/sbin/sshd -t rejected the generated config. The drop-in has
+          been removed and sshd was NOT restarted. Fix the template and re-run.
+
+# Configuring Fail2ban
+- name: Install Fail2Ban
+  ansible.builtin.apt:
+    name: fail2ban
+    state: present
+  tags: [fail2ban]
+
+- name: Configure the sshd jail
+  ansible.builtin.template:
+    src: jail.local.j2
+    dest: /etc/fail2ban/jail.local
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart Fail2Ban
+  tags: [fail2ban]
