@@ -5,7 +5,7 @@
     state: restarted
 
 - name: Restart Fail2Ban
-  ansible.builtin.system:
+  ansible.builtin.systemd:
     name: fail2ban
     state: restarted
     daemon_reload: true

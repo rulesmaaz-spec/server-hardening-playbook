@@ -16,4 +16,4 @@ fail2ban_maxretry: 3
 
 hardening_full_upgrade: true
 
-fail2ban_ignore_ips: [42.104.178.83]
+fail2ban_ignore_ips: [42.104.190.16]
